@@ -1,12 +1,12 @@
 """Local web page for the tool: ./retouch-ui. Python standard library only.
 
-The server listens on 127.0.0.1 only. It keeps the videos in a private temporary folder and removes the folder when it stops."""
+The server listens on 127.0.0.1 only. It keeps the videos and images in a private temporary folder and removes the folder when it stops."""
 import argparse,fcntl,glob,hmac,json,math,os,re,secrets,shutil,signal,socket,subprocess,sys,tempfile,threading,time,traceback,webbrowser
 from http.cookies import SimpleCookie,CookieError
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import parse_qs,quote,unquote,urlsplit
 HERE=os.path.dirname(os.path.abspath(__file__)); sys.path[0]=os.path.dirname(HERE)
-try: import cv2,core,video
+try: import cv2,core,image,video
 except ImportError as e: raise SystemExit(f'A package is missing: {e}\nInstall the packages: .venv/bin/pip install -r requirements.txt')
 
 PORT=8420
@@ -23,7 +23,7 @@ class Refused(Exception):
 class Job:
     """One child process. It has its own process group, so that no ffmpeg or worker process stays."""
     def __init__(s,kind,spec,folder):
-        s.kind,s.state,s.error,s.result,s.stage,s.done,s.total,s.t0,s.t1=kind,'running',None,None,'analyze',0,0,time.monotonic(),None; s.folder=folder; s.saved=False; s.settings={k:spec[k] for k in('skip','level','at') if k in spec}
+        s.kind,s.state,s.error,s.result,s.stage,s.done,s.total,s.t0,s.t1=kind,'running',None,None,'analyze',0,0,time.monotonic(),None; s.folder=folder; s.saved=False; s.still=spec['image']; s.part=None; s.settings={k:spec[k] for k in('skip','level','at','options','force','denoise') if k in spec}
         shutil.rmtree(folder,ignore_errors=True); os.mkdir(folder)
         s.p=subprocess.Popen([sys.executable,os.path.join(HERE,'job.py')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,start_new_session=True)
         s.p.stdin.write((json.dumps(dict(spec,kind=kind,dir=folder))+'\n').encode()); s.p.stdin.flush()
@@ -32,21 +32,26 @@ class Job:
         for line in s.p.stdout:
             m=json.loads(line)
             if 'stage' in m: s.stage,s.done,s.total=m['stage'],m['done'],m['total']
-            else: s.error,s.result=m.get('error'),m.get('result')
+            elif 'part' in m: s.part=m['part']           # the levels of an image that are ready
+            else: s.error,s.result=s.error or m.get('error'),m.get('result')
         s.p.wait()
         try:                                         # normally nothing is left. SIGTERM first, so that Python can delete its semaphores
             os.killpg(s.p.pid,signal.SIGTERM)
             for _ in range(40): time.sleep(.05); os.killpg(s.p.pid,0)
             os.killpg(s.p.pid,signal.SIGKILL)
         except (ProcessLookupError,PermissionError): pass
-        if s.result is None:
+        if s.error or s.result is None:
             s.error=s.error or 'internal'; shutil.rmtree(s.folder,ignore_errors=True)
         s.t1=time.monotonic(); s.state='cancelled' if s.error=='cancelled' else 'failed' if s.error else 'done'
     def stop(s):
+        if s.still and s.state=='running':           # an image job has no files or processes outside its folder and group, so end it at once
+            s.error='cancelled'
+            try: os.killpg(s.p.pid,signal.SIGTERM)
+            except (ProcessLookupError,PermissionError): pass
         try: s.p.stdin.close()
         except OSError: pass
         s.reader.join(12)
-    def view(s): return dict(state=s.state,settings=s.settings,error=s.error,result=s.result,stage=s.stage,done=s.done,total=s.total,saved=s.saved,elapsed=round((s.t1 or time.monotonic())-s.t0,1))
+    def view(s): return dict(state=s.state,settings=s.settings,error=s.error,result=s.result,part=s.part if s.state=='running' else None,stage=s.stage,done=s.done,total=s.total,saved=s.saved,elapsed=round((s.t1 or time.monotonic())-s.t0,1))
 
 class App:
     def __init__(s):
@@ -63,6 +68,10 @@ class App:
         s.closed=True
         if s.job: s.job.stop()
         shutil.rmtree(s.root,ignore_errors=True)
+    @staticmethod
+    def paths(v):                                   # {name in the address: file in the folder of the item}
+        if v['format']: return {'input':'input','before':'before.png',**{lv:'run/'+lv+image.EXT[v['format']][0] for lv in core.IMAGE_LEVELS},**{lv+'_part':'preview/'+lv+image.EXT[v['format']][0] for lv in core.ADJUSTABLE}}      # _part: with the last options that the user set
+        return FILES
     def room(s): return max(0,(shutil.disk_usage(s.root).free-SPARE)//2)     # the output needs space too
     def item(s,id):
         if id not in s.items: raise Refused(404,'gone')
@@ -80,13 +89,20 @@ class App:
                     b=body.read(min(size,1<<20))
                     if not b: raise ConnectionError
                     f.write(b); size-=len(b)
+            if image.kind(path):
+                try: pic=image.read(path)
+                except video.Stop as e: raise Refused(415,e.kind)
+                image.write(os.path.join(d,'before.png'),image.encode(pic,pic['im'],'PNG',1))       # the page shows this copy. Browsers do not agree on the EXIF orientation of a PNG
+                if s.closed: raise Refused(503,'gone')
+                s.items[id]=dict(id=id,name=name,format=pic['format'],type='image/'+pic['format'].lower(),dir=d,path=path,info=dict(w=pic['w'],h=pic['h'],c2pa=bool(pic['c2pa']),more=pic['more']),preview=None,run=None)
+                return s.view(id)
             head=subprocess.run([video.FF,'-hide_banner','-protocol_whitelist','file','-i',path],stdin=subprocess.DEVNULL,capture_output=True,text=True,errors='replace').stderr
             kind=re.search(r'^Input #0, (\S+), from',head,re.M)
             if not kind or not CONTAINERS&set(kind[1].split(',')): raise Refused(415,'not_video')
             try: info=video.probe(path)
             except video.Stop as e: raise Refused(415,e.kind)
             if s.closed: raise Refused(503,'gone')
-            s.items[id]=dict(id=id,name=name,type=TYPES.get(ext,'video/mp4'),dir=d,path=path,info=info,preview=None,run=None)
+            s.items[id]=dict(id=id,name=name,format=None,type=TYPES.get(ext,'video/mp4'),dir=d,path=path,info=info,preview=None,run=None)
         except OSError as e:
             shutil.rmtree(d,ignore_errors=True)
             if e.errno==28: raise Refused(413,'disk_full')
@@ -95,14 +111,18 @@ class App:
         return s.view(id)
     def view(s,id):
         v=s.item(id); i=v['info']
-        return dict(id=id,name=v['name'],width=i['w'],height=i['h'],fps=i['fps'],duration=round(i['n']/i['fps'],3),c2pa=i['c2pa'],vfr=i['vfr'],preview=v['preview'] and v['preview'].view(),run=v['run'] and v['run'].view())
+        if v['format']: return dict(id=id,kind='image',name=v['name'],format=v['format'],width=i['w'],height=i['h'],c2pa=i['c2pa'],more=i['more'],levels=list(core.IMAGE_LEVELS),default=core.IMAGE_DEFAULT,adjustable=list(core.ADJUSTABLE),preview=v['preview'] and v['preview'].view(),run=v['run'] and v['run'].view())
+        return dict(id=id,kind='video',name=v['name'],width=i['w'],height=i['h'],levels=list(core.LEVELS),default=core.DEFAULT,adjustable=[],fps=i['fps'],duration=round(i['n']/i['fps'],3),c2pa=i['c2pa'],vfr=i['vfr'],preview=v['preview'] and v['preview'].view(),run=v['run'] and v['run'].view())
     def start(s,id,kind,q):
-        length=1e9
+        length=1e9; still=bool(s.item(id)['format'])
         try:
             skip=[[float(a),float(b)] for a,b in q.get('skip',[])]
             if len(skip)>200 or not all(0<=a<b<length for a,b in skip): raise ValueError       # also refuses NaN
-            spec=dict(skip=skip)
-            if kind=='preview':
+            spec=dict(skip=skip,image=still)
+            if still:
+                if kind=='preview': spec['options']=core.clean_options(**q['options']); spec['denoise']=q.get('denoise') is not False
+                spec['force']=q.get('force') is True
+            elif kind=='preview':
                 spec['at']=float(q['at'])
                 if not 0<=spec['at']<length: raise ValueError
             else:
@@ -113,7 +133,10 @@ class App:
         if bad: raise Refused(409,bad[0])
         with s.lock:
             v=s.item(id)
+            if still and kind=='preview' and s.job is v['preview'] and s.job: s.job.stop()            # the user moved the slider again
             if s.closed or s.job and s.job.state=='running': raise Refused(409,'busy')
+            if still and kind=='run': v['preview']=None                 # it belongs to the last run
+            if still and kind=='preview': spec['force']=bool(v['run'] and v['run'].settings['force'])
             s.job=v[kind]=Job(kind,dict(spec,src=v['path']),os.path.join(v['dir'],kind))
         return s.view(id)
     def cancel(s,id):
@@ -178,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         if s.command in('GET','HEAD'):
             if not verb: return s.reply(s.app.view(id))
             if verb=='frame' and not name: return s.still(id,query)
-            if verb=='file' and name in FILES: return s.file(id,name,'save' in query)
+            if verb=='file' and name in s.app.paths(s.app.item(id)): return s.file(id,name,'save' in query)
         raise Refused(404,'not_found')
     def length(s):
         try: n=int(s.headers['Content-Length'])
@@ -186,7 +209,9 @@ class Handler(BaseHTTPRequestHandler):
         if n<0: raise Refused(400,'bad_request')
         return n
     def still(s,id,query):
-        v=s.app.item(id); out=query.get('of')==['output']; path=os.path.join(v['dir'],FILES['output']) if out else v['path']
+        v=s.app.item(id)
+        if v['format']: raise Refused(404,'not_found')
+        out=query.get('of')==['output']; path=os.path.join(v['dir'],FILES['output']) if out else v['path']
         try: at=float(query['at'][0]); assert math.isfinite(at) and 0<=at<1e9
         except (KeyError,ValueError,AssertionError): raise Refused(400,'bad_request')
         try: im=core.frame(path,video.probe(path) if out else v['info'],at)
@@ -194,8 +219,10 @@ class Handler(BaseHTTPRequestHandler):
         if im is None: raise Refused(404,'not_found')
         s.reply(cv2.imencode('.jpg',im,[cv2.IMWRITE_JPEG_QUALITY,92])[1].tobytes(),type='image/jpeg')
     def file(s,id,name,save):
-        v=s.app.item(id); path=os.path.join(v['dir'],FILES[name]); type=v['type'] if name=='input' else TYPES[os.path.splitext(path)[1]]; extra=[('Accept-Ranges','bytes')]
+        v=s.app.item(id); path=os.path.join(v['dir'],s.app.paths(v)[name]); type=v['type'] if name=='input' else TYPES[os.path.splitext(path)[1]]; extra=[('Accept-Ranges','bytes')]
         end={'output':'-retouch.mp4','compare':'-retouch-compare.jpg','frames':'-retouch-frames.jpg','log':'-retouch.json'}.get(name)
+        if v['format'] and name in core.IMAGE_LEVELS: end=f'-retouch-{name}'+os.path.splitext(path)[1]
+        if name.endswith('_part') and v['preview']: end=f"-retouch-{name[:-5]}-{v['preview'].settings['options']['strength']*100:.0f}"+('' if v['preview'].settings['denoise'] else '-grain')+os.path.splitext(path)[1]
         if save and end: extra.append(('Content-Disposition',"attachment; filename*=UTF-8''"+quote(os.path.splitext(v['name'])[0]+end,safe='')))
         try:
             if name=='log':                          # the log has the names of the temporary files. Show the names that the user knows
@@ -241,7 +268,7 @@ def main():
     app=App()
     try:
         Handler.app=app; Handler.hosts=(f'127.0.0.1:{srv.server_port}',f'localhost:{srv.server_port}'); url=f'http://127.0.0.1:{srv.server_port}/?key={app.key}'
-        print(f'Open this link: {url}\nTo stop, press Ctrl+C. The tool then deletes the videos and results that are not downloaded.',flush=True)
+        print(f'Open this link: {url}\nTo stop, press Ctrl+C. The tool then deletes the files and results that are not downloaded.',flush=True)
         if not a.no_browser and(sys.platform=='darwin' or os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')): threading.Thread(target=webbrowser.open,args=(url,),daemon=True).start()
         srv.serve_forever()
     except KeyboardInterrupt: print('\nStopping')

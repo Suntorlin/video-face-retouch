@@ -4,3 +4,9 @@ models/
 *.mp4
 *.mov
 .DS_Store
+# files that the tool makes
+*-retouch.*
+*-retouch-*
+*-compare.jpg
+*-frames.jpg
+!docs/**

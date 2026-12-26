@@ -45,7 +45,7 @@ SOFTWARE.
 
 ## Web page
 
-The web page (`ui/`) uses the Python standard library, and OpenCV from `requirements.txt`. It adds no library, font, icon set or script from a third party.
+The web page (`ui/`) uses the Python standard library, and OpenCV and Pillow from `requirements.txt`. It adds no library, font, icon set or script from a third party.
 
 ## Other libraries
 

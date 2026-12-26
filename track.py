@@ -29,7 +29,7 @@ def smooth(p,s):            # Gaussian smoothing over time, edges repeated
 def sag(p):                 # How much the lower eyelid curves down. Closed eyes and eyes that look down are both only a slit. The lower lid is curved when the eyes look down, and almost flat in a smile with closed eyes
     ex=p[263]+p[362]-p[33]-p[133]; ex=ex/np.linalg.norm(ex); ey=np.array([-ex[1],ex[0]])
     return float(np.mean([(p[list(D)].mean(0)-(p[a]+p[b])/2)@ey/np.linalg.norm(p[a]-p[b]) for a,b,D in((33,133,(145,144,153)),(263,362,(374,373,380)))]))
-def segments(R,fps,W,H,skip=()):
+def segments(R,fps,W,H,skip=(),cg=True):       # cg=False: do not skip cartoon and CG faces
     C=cuts(R); live,done=[],[]; note=[]
     for i,_,F in R:
         if i in C: done+=live; live=[]
@@ -42,7 +42,7 @@ def segments(R,fps,W,H,skip=()):
         for t in [t for t in live if i-max(t['f'])>3]: live.remove(t); done.append(t)
     done+=live; S=[]; n=len(R)
     for t in done: t['toon']=toon(list(t['f'].values()))
-    big=[t for t in done if len(t['f'])>=4 and ((t['toon'][0]>.17 and t['toon'][1]<.72) or t['toon'][0]>.24)]; cartoon={id(t) for t in big}|({id(t) for t in done if t['toon'][1]<.70 or t['toon'][0]>.20} if big else set())
+    big=[t for t in done if len(t['f'])>=4 and ((t['toon'][0]>.17 and t['toon'][1]<.72) or t['toon'][0]>.24)] if cg else []; cartoon={id(t) for t in big}|({id(t) for t in done if t['toon'][1]<.70 or t['toon'][0]>.20} if big else set())
     for t in done:
         K=sorted(t['f']); a,b=K[0],K[-1]
         if len(K)<4: note+=[(k,'face visible too briefly') for k in K]; continue

@@ -5,7 +5,7 @@ When the server closes stdin, or when the server dies, the job stops and removes
 import json,os,signal,sys,threading,time,traceback
 sys.path[0]=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import cv2
-import core
+import core,image
 
 def main():
     # Keep the two pipes for this file only. ffmpeg and the worker processes must not read or write them
@@ -25,10 +25,16 @@ def main():
         if stage!=last[0] or done>=total or now-last[1]>.2: last[:]=stage,now; send(stage=stage,done=done,total=total)
     try:
         opt=dict(skip=[tuple(s) for s in spec['skip']],progress=progress,cancel=stop.is_set); d=spec['dir']
-        if spec['kind']=='preview':
+        if spec['kind']=='preview' and not spec['image']:
             r=core.preview(spec['src'],spec['at'],**opt)
             for name,im in dict(before=r.pop('before'),**r['after']).items(): cv2.imwrite(os.path.join(d,name+'.png'),im,[cv2.IMWRITE_PNG_COMPRESSION,1])
             r['after']=list(r['after'])
+        elif spec['image']:                # run: all levels at once, so that the page can switch between them. preview: the adjustable levels with other options
+            pic=image.read(spec['src']); opt.pop('skip'); ready=[]
+            def each(lv,im,log):           # the page shows a level as soon as its file is ready. The default level is the first one
+                if stop.is_set(): raise core.Cancelled
+                image.write(os.path.join(d,lv+image.EXT[pic['format']][0]),image.encode(pic,im)); ready.append(lv); send(part=dict(log,after=ready))
+            _,r=core.retouch_image(pic,each=each,**(dict(levels=core.ADJUSTABLE,options=spec['options'],denoise=spec['denoise']) if spec['kind']=='preview' else {}),force=spec['force'],**opt); r['after']=ready
         else: r=core.process(spec['src'],os.path.join(d,'out.mp4'),spec['level'],**opt)
         send(result=r)
     except core.Cancelled: send(error='cancelled')
