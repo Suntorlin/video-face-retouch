@@ -10,6 +10,10 @@ Left: before. Right: after, at the default level for images, `clean`, at full st
 
 The tool runs on your computer and uses the CPU only. It can also reduce smile lines and under-eye lines in a finished video. See [Videos](#videos).
 
+![Animation of the web page: an AI-generated portrait opens, and the line moves to compare the image before and after](docs/demo.webp)
+
+The web page: drop an image, drag the line to compare, change the strength, and download the result. The animation leaves out the waiting time, which was about 5 seconds for each image on an Apple M4. The persons are AI-generated.
+
 ## What the "dirty" look is
 
 AI-generated portraits frequently have one or more of these problems:
