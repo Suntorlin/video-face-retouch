@@ -1,13 +1,15 @@
 """Per-frame analysis: YuNet face box, then a face crop, then 478 MediaPipe landmarks, expression and head angle, then MediaPipe segmentation (hair, hands, clothes). This file only records. It makes no decisions."""
 import os; os.environ.setdefault('TF_CPP_MIN_LOG_LEVEL','3'); os.environ.setdefault('GLOG_minloglevel','3')
 import cv2,numpy as np
+from video import Stop
 M=os.path.join(os.path.dirname(os.path.abspath(__file__)),'models')
 SEG=256; _S={}
 OVAL=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]
 FILES=('face_detection_yunet_2023mar.onnx','face_landmarker.task','selfie_multiclass_256x256.tflite','face_recognition_sface_2021dec.onnx')
+def missing(): return [f for f in FILES if not os.path.isfile(os.path.join(M,f))]
 def check():                # Without this check, worker processes restart forever when a model is missing. So the main process checks first.
-    miss=[f for f in FILES if not os.path.isfile(os.path.join(M,f))]
-    if miss: raise SystemExit(f"Model files are missing: {', '.join(miss)}\nRun this first: .venv/bin/python download_models.py")
+    miss=missing()
+    if miss: raise Stop('models_missing',f"Model files are missing: {', '.join(miss)}\nRun this first: .venv/bin/python download_models.py")
 def init():
     cv2.setNumThreads(1)
     fd=os.dup(2); nul=os.open(os.devnull,os.O_WRONLY); os.dup2(nul,2)      # hide the log output of the model loaders

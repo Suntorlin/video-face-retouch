@@ -1,0 +1,4 @@
+#!/bin/sh
+D=$(dirname "$(readlink -f "$0")")
+[ -x "$D/.venv/bin/python" ] || { echo "The folder .venv is missing. Do the installation steps in README.md first." >&2; exit 1; }
+exec "$D/.venv/bin/python" "$D/ui/server.py" "$@"

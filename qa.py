@@ -9,7 +9,7 @@ class Same:                 # face similarity, 1 = the same
     def __init__(s): s.d=cv2.FaceDetectorYN.create(os.path.join(analyze.M,'face_detection_yunet_2023mar.onnx'),'',(400,400),.5); s.r=cv2.FaceRecognizerSF.create(os.path.join(analyze.M,'face_recognition_sface_2021dec.onnx'),'')
     def f(s,im): _,d=s.d.detect(im); return None if d is None else s.r.feature(s.r.alignCrop(im,max(d,key=lambda q:q[2]*q[3]))).copy()
     def __call__(s,a,b): a,b=s.f(a),s.f(b); return None if a is None or b is None else float(s.r.match(a,b,0))
-def run(src,dst,info,S,C,base):
+def run(src,dst,info,S,C,base,tick=lambda done:None):
     own={}
     for s in S:
         for i,g in s['f'].items():
@@ -20,7 +20,7 @@ def run(src,dst,info,S,C,base):
     mv={i:float(np.linalg.norm(own[i][0]['p'].mean(0)-own[i-1][0]['p'].mean(0))) for i in K if i-1 in own and own[i][1] is own[i-1][1]}; W=24
     st=max(K,key=lambda i:sum(mv.get(j,-9) for j in range(i,i+W))) if mv else K[0]; T,seq,J,same=[],[],{},Same(); sims=[]; prev=None; N=0
     for i,(a,b) in enumerate(zip(video.frames(src,info),video.frames(dst,video.probe(dst)))):
-        N+=1; a=a[:b.shape[0],:b.shape[1]]
+        N+=1; tick(N); a=a[:b.shape[0],:b.shape[1]]
         if i not in own: prev=None; continue
         g,s=own[i]
         if i in pickk:

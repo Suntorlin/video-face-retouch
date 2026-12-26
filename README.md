@@ -45,7 +45,31 @@ If Linux reports that `libGL.so.1` is missing, install it. On Debian or Ubuntu, 
 
 We measured the time for a 9-second video (1080x1920, 30 fps) at the `heavy` level. The time includes the self-check. An Apple M4 took about 100 seconds. A 32-thread AMD EPYC server took about 30 seconds.
 
-## Use
+## Use the web page
+
+```
+./retouch-ui
+```
+
+The command opens a page in your browser. If the browser does not open, open the link that the terminal shows.
+
+1. Choose a video.
+2. Select the level. To skip a part of the video, open **Time ranges to skip** and add it.
+3. Move the time slider, and then select **Preview this frame**. You see the frame before and after the retouch. You can change the level and see the result immediately.
+4. Select **Retouch video**. You can cancel at any time.
+5. Compare the two videos, and then download the result.
+
+To stop the tool, press Ctrl+C in the terminal.
+
+- **The preview can differ a little from the full result.** Moles and strength depend on the frames around a frame. The preview reads only 1 second before and after the frame. The command line and the page give the same full result.
+- The server listens on 127.0.0.1 only, and it refuses requests from other sites. The video does not leave your computer. The page has no statistics, and it loads no fonts or scripts from other sites.
+- The page works on a copy of the video in a private temporary folder. The tool deletes this folder when it stops. Download the result before you stop the tool.
+- The tool keeps one result for each video. If you retouch again or open another video, the tool deletes the last result. It asks first if you did not download it.
+- The copy and the result need disk space, about 2 times the size of the video. To use a different disk, set the `TMPDIR` environment variable.
+- If the browser cannot play the original video, the page compares single frames.
+- `--port 9000` sets the port. `--no-browser` does not open the browser.
+
+## Use the command line
 
 ```
 ./retouch video.mp4
@@ -99,6 +123,47 @@ For each frame, the tool does these steps:
 
 The tool does not smooth the skin of the full face.
 
+## Code structure
+
+The command line and the web page call the same core. Neither has its own copy of the process.
+
+```mermaid
+flowchart TD
+    A["retouch.py<br>command line"] --> C
+    B["ui/server.py<br>local web page"] --> J["ui/job.py<br>one child process for each task"] --> C
+    C["core.py<br>process(), preview()"] --> V["video.py<br>read and write"]
+    C --> N["analyze.py<br>find faces"]
+    C --> T["track.py<br>segments, strength, moles"]
+    C --> F["fix.py<br>retouch"]
+    C --> Q["qa.py<br>self-check"]
+```
+
+| File | Function |
+|---|---|
+| `retouch`, `retouch.py` | Reads the options of the command line and prints the result. |
+| `retouch-ui`, `ui/server.py` | Runs the local web page: upload, tasks, download, security checks. |
+| `ui/job.py` | Runs one preview or one full retouch, and reports the progress to the server. |
+| `ui/static/` | The page: `index.html`, `style.css`, `app.js`, and `text.js` with the English and Chinese texts. |
+| `core.py` | Processes a full video or previews one frame, with progress and cancel. |
+| `video.py` | Reads and writes video with ffmpeg. |
+| `analyze.py` | Finds the face, the landmarks, the hair, the hands and the clothes in each frame. |
+| `track.py` | Joins the frames into segments, sets the strength of each frame, and finds the moles. |
+| `fix.py` | Retouches one face in one frame. |
+| `qa.py` | Makes the comparison images and the self-check values. |
+| `download_models.py` | Downloads the 4 model files. |
+
+To use the core in your own Python code:
+
+```python
+import core
+
+if __name__ == '__main__':
+    log = core.process('in.mp4', 'out.mp4', level='medium', skip=[(2.0, 3.5)],
+                       progress=lambda stage, done, total: print(stage, done, total))
+```
+
+The `if` line is necessary, because the core starts worker processes. If the output file exists, `core.process()` raises `FileExistsError`.
+
 ## When it does less or nothing
 
 - The face is small (narrower than about 70 to 110 pixels), so wide shots get little or no retouch.
@@ -120,6 +185,7 @@ At the start and end of these ranges, the strength changes over 8 frames. The ou
 - The tool encodes the video again (H.264, CRF 16). **This makes C2PA content credentials invalid.** The tool shows a warning. It copies the audio without changes.
 - At the `heavy` level, deep lines can leave dark patches or marks beside the mouth and below the eyes. We saw this on all 3 AI-generated faces with deep lines that we tried. Use `medium` for these faces.
 - At the `heavy` level, the cheeks can look flatter than the original in a big smile. Use `medium` for a more natural result.
+- If the input file is damaged or incomplete, the output is shorter than the input. The tool shows a warning and writes it to the `.json` file.
 - The tool does not support HDR video.
 - The output has a constant frame rate, also when the input does not.
 - The tool does not treat forehead lines, shadows beside the nose or light folds in the skin. At the `heavy` level, some fine lines can stay at the outer eye corners.
@@ -128,6 +194,13 @@ At the start and end of these ranges, the strength changes over 8 frames. The ou
 - A real person with very large eyes can be identified as a CG face and skipped. If the tool retouches something that it must not retouch, use `--skip`.
 - The output folder must support hard links. Some exFAT drives do not. Use `-o` to write to a different drive.
 - We tuned and checked the tool on a small number of videos of one AI-generated character. We did not check it across skin tones, ages and genders. Look at the comparison images before you publish.
+
+## Future plans
+
+These functions are not available now:
+
+- Process many videos in one run.
+- More retouch functions, for example forehead lines.
 
 ## License
 

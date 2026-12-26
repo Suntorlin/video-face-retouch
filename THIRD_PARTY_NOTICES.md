@@ -43,6 +43,10 @@ SOFTWARE.
 - Source: https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface
 - License: Apache 2.0. See https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/LICENSE
 
+## Web page
+
+The web page (`ui/`) uses the Python standard library, and OpenCV from `requirements.txt`. It adds no library, font, icon set or script from a third party.
+
 ## Other libraries
 
 The other libraries are listed in `requirements.txt`. Each has its own license.

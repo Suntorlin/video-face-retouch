@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Video face retouch</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script src="/text.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-ok" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path d="m6.5 10.2 2.4 2.4 4.6-5"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 20 20"><path d="M10 2.8 18 17H2Z"/><path d="M10 8v4M10 14.4v.2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 6v.2"/></symbol>
+  <symbol id="i-error" viewBox="0 0 20 20"><path d="M6.7 2h6.6L18 6.7v6.6L13.3 18H6.7L2 13.3V6.7Z"/><path d="m7.4 7.4 5.2 5.2m0-5.2-5.2 5.2"/></symbol>
+</svg>
+
+<header>
+  <h1 data-t="title"></h1>
+  <button id="lang" type="button"></button>
+</header>
+
+<main id="main">
+  <div id="alert" class="alert" role="alert" tabindex="-1" hidden></div>
+
+  <section id="empty" hidden>
+    <div id="drop">
+      <h2 id="drop-title" tabindex="-1"></h2>
+      <progress id="copying" max="1" hidden></progress>
+      <button id="choose" type="button" class="primary"></button>
+      <button id="stop-copy" type="button" data-t="cancel" hidden></button>
+    </div>
+    <p id="privacy" data-t="privacy"></p>
+  </section>
+  <input id="file" type="file" accept="video/*,.mkv,.mov,.mp4,.m4v,.webm,.avi" hidden>
+
+  <div id="work" hidden>
+    <section id="viewer" data-t-label="viewer">
+      <div id="frame">
+        <div id="stage">
+          <div class="layer" id="after"><div class="media"><img alt="" hidden><video playsinline preload="auto" hidden></video></div></div>
+          <div class="layer" id="before"><div class="media"><img alt="" hidden><video playsinline muted preload="auto" hidden></video></div></div>
+          <div id="compare" hidden>
+            <span class="tag" data-t="before"></span><span class="tag right" data-t="after"></span>
+            <input id="wipe" type="range" min="0" max="100" value="50" data-t-label="wipe">
+            <i id="line"></i>
+          </div>
+        </div>
+      </div>
+      <div class="bar" id="bar">
+        <button id="play" type="button" hidden></button>
+        <input id="time" type="range" min="0" value="0" step="any" data-t-label="time">
+        <output id="clock" for="time"></output>
+        <button id="zoom" type="button" aria-pressed="false" data-t="zoom" hidden></button>
+      </div>
+      <p id="hint" class="note" role="status" hidden></p>
+    </section>
+
+    <section id="panel">
+      <div class="file">
+        <h2 id="name" tabindex="-1"></h2>
+        <p id="info" class="note"></p>
+      </div>
+
+      <form id="setup" hidden>
+        <fieldset>
+          <legend data-t="level"></legend>
+          <label class="choice"><input type="radio" name="level" value="light"><span><b data-t="light"></b><small data-t="light_text"></small></span></label>
+          <label class="choice"><input type="radio" name="level" value="medium" checked><span><b data-t="medium"></b><small data-t="medium_text"></small></span></label>
+          <label class="choice"><input type="radio" name="level" value="heavy"><span><b data-t="heavy"></b><small data-t="heavy_text"></small></span></label>
+          <div role="status"><p id="heavy-note" class="status" hidden><svg class="icon orange" aria-hidden="true"><use href="#i-warn"/></svg><span data-t="heavy_note"></span></p></div>
+        </fieldset>
+        <details id="skip-box">
+          <summary id="skip-title"></summary>
+          <div role="group" aria-labelledby="skip-title">
+          <ul id="skips"></ul>
+          <div class="add">
+            <label><span data-t="from"></span><input id="from" type="text" inputmode="decimal" autocomplete="off" placeholder="2.0"></label>
+            <label><span data-t="to"></span><input id="to" type="text" inputmode="decimal" autocomplete="off" placeholder="3.5"></label>
+            <button id="add" type="button" data-t="add"></button>
+          </div>
+          <p id="skip-error" class="error" role="alert" hidden></p>
+          </div>
+        </details>
+        <div id="cta"><button id="run" type="submit" class="primary" data-t="run"></button></div>
+        <div class="actions" id="more">
+          <button id="preview" type="button"></button>
+          <button id="other" type="button" class="plain" data-t="other"></button>
+        </div>
+      </form>
+
+      <div id="working" hidden>
+        <h3 id="stage-now" role="status" tabindex="-1"></h3>
+        <ol id="steps"><li data-stage="analyze" data-t="analyze"></li><li data-stage="retouch" data-t="retouch"></li><li data-stage="check" data-t="check"></li></ol>
+        <progress id="done" max="1" data-t-label="progress"></progress>
+        <p id="count" class="note"></p>
+        <div class="actions"><button id="cancel" type="button" data-t="cancel"></button></div>
+      </div>
+
+      <div id="result" hidden>
+        <p id="summary" class="status"></p>
+        <div id="urgent" class="notes"></div>
+        <div class="actions" id="get">
+          <a id="download" class="button primary" data-t="download" download></a>
+          <button id="again" type="button" data-t="again"></button>
+          <button id="new" type="button" class="plain" data-t="other"></button>
+        </div>
+        <div id="notes" class="notes"></div>
+        <div id="untouched"><h3 data-t="untouched"></h3><ul class="times"></ul></div>
+        <details id="qa"><summary id="qa-title"></summary><p id="qa-text" class="note"></p><ul class="times"></ul>
+          <p class="links"><a id="get-compare" data-t="get_compare" download></a><a id="get-frames" data-t="get_frames" download></a><a id="get-log" data-t="get_log" download></a></p></details>
+      </div>
+    </section>
+  </div>
+</main>
+<dialog id="ask" aria-labelledby="ask-title">
+  <h2 id="ask-title"></h2>
+  <p data-t="ask_text"></p>
+  <div class="actions">
+    <a id="ask-save" class="button primary" data-t="download" download></a>
+    <button id="ask-go" type="button" class="red" data-t="ask_go"></button>
+    <button id="ask-no" type="button" class="plain" data-t="cancel"></button>
+  </div>
+</dialog>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>
