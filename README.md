@@ -4,6 +4,10 @@
 
 This tool reduces smile lines and under-eye lines in a finished video. It keeps the highlights and the small moles. It runs on your computer and uses the CPU only.
 
+![Before and after at the medium level](docs/before-after.jpg)
+
+Left: before. Right: after, at the default `medium` level. The person is AI-generated. The example is a 2-second clip made from one AI-generated image. It is not camera footage.
+
 ## Before you use it
 
 - Get the consent of the person in the video before you retouch their face.
